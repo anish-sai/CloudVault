@@ -9,6 +9,13 @@ const mediaSchema = new mongoose.Schema(
             index: true,
         },
 
+        folder: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Folder",
+            default: null,
+            index: true,
+        },
+
         originalName: {
             type: String,
             required: true,

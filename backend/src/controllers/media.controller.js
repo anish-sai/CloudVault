@@ -1,5 +1,6 @@
 import Media from "../models/media.model.js";
 import User from "../models/user.model.js";
+import Folder from "../models/folder.model.js";
 
 import {
     uploadToCloudinary,
@@ -99,22 +100,53 @@ export const getMyMedia = asyncHandler(
 
         const limit = Math.min(
             50,
-            Math.max(1, Number.parseInt(req.query.limit, 10) || 20)
+            Math.max(
+                1,
+                Number.parseInt(req.query.limit, 10) || 20
+            )
         );
 
         const skip = (page - 1) * limit;
 
-        // Only fetch media belonging to logged-in user
-        const media = await Media.find({
+        // Base filter: only logged-in user's media
+        const filter = {
             owner: req.user.userId,
-        })
+        };
+
+        // Optional folder filtering
+        if (req.query.folderId !== undefined) {
+            if (req.query.folderId === "root") {
+                filter.folder = null;
+            } else {
+                if (!mongoose.isValidObjectId(req.query.folderId)) {
+                    return res.status(400).json({
+                        success: false,
+                        message: "Invalid folder ID",
+                    });
+                }
+
+                const folder = await Folder.findOne({
+                    _id: req.query.folderId,
+                    owner: req.user.userId,
+                });
+
+                if (!folder) {
+                    return res.status(404).json({
+                        success: false,
+                        message: "Folder not found",
+                    });
+                }
+
+                filter.folder = folder._id;
+            }
+        }
+
+        const media = await Media.find(filter)
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limit);
 
-        const total = await Media.countDocuments({
-            owner: req.user.userId,
-        });
+        const total = await Media.countDocuments(filter);
 
         return res.status(200).json({
             success: true,
@@ -128,7 +160,6 @@ export const getMyMedia = asyncHandler(
         });
     }
 );
-
 
 
 export const deleteMedia = asyncHandler(
@@ -188,6 +219,81 @@ export const deleteMedia = asyncHandler(
         return res.status(200).json({
             success: true,
             message: "Media deleted successfully",
+        });
+    }
+);
+
+
+
+export const moveMedia = asyncHandler(
+    async (req, res) => {
+        const { mediaId } = req.params;
+        const { folderId } = req.body;
+
+        // 1. Validate media ID
+        if (!mongoose.isValidObjectId(mediaId)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid media ID",
+            });
+        }
+
+        // 2. Check that folderId was provided
+        // null means move to root
+        if (folderId === undefined) {
+            return res.status(400).json({
+                success: false,
+                message: "folderId is required. Use null for root.",
+            });
+        }
+
+        // 3. Find media owned by logged-in user
+        const media = await Media.findOne({
+            _id: mediaId,
+            owner: req.user.userId,
+        });
+
+        if (!media) {
+            return res.status(404).json({
+                success: false,
+                message: "Media not found",
+            });
+        }
+
+        // 4. If a folder ID is provided, verify its ownership
+        if (folderId !== null) {
+            if (!mongoose.isValidObjectId(folderId)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid folder ID",
+                });
+            }
+
+            const folder = await Folder.findOne({
+                _id: folderId,
+                owner: req.user.userId,
+            });
+
+            if (!folder) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Folder not found",
+                });
+            }
+
+            media.folder = folder._id;
+        } else {
+            // Move media to root
+            media.folder = null;
+        }
+
+        // 5. Save updated media
+        await media.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Media moved successfully",
+            media,
         });
     }
 );

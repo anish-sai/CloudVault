@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 import { config } from "./config/config.js";
 import authRoutes from "./routes/auth.routes.js";
 import mediaRoutes from "./routes/media.routes.js";
+import folderRoutes from "./routes/folder.routes.js";
 
 const app = express();
 
@@ -23,7 +24,7 @@ app.use(cookieParser());
 
 app.use("/api/auth", authRoutes);
 app.use("/api/media", mediaRoutes);
-
+app.use("/api/folders", folderRoutes);
 
 
 app.use((err, req, res, next) => {

@@ -4,6 +4,7 @@ import {
     uploadMedia,
     getMyMedia,
     deleteMedia,
+    moveMedia,
 } from "../controllers/media.controller.js";
 
 import { authMiddleware } from "../middlewares/auth.middleware.js";
@@ -25,6 +26,14 @@ router.get(
     authMiddleware,
     getMyMedia
 );
+
+// Move media to a folder or root
+router.patch(
+    "/:mediaId/folder",
+    authMiddleware,
+    moveMedia
+);
+
 
 // Delete media
 router.delete(
