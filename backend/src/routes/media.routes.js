@@ -5,6 +5,7 @@ import {
     getMyMedia,
     deleteMedia,
     moveMedia,
+    getMediaById,
 } from "../controllers/media.controller.js";
 
 import { authMiddleware } from "../middlewares/auth.middleware.js";
@@ -21,10 +22,18 @@ router.post(
 );
 
 // Get logged-in user's media
+// Supports search, filtering, sorting and pagination
 router.get(
     "/",
     authMiddleware,
     getMyMedia
+);
+
+// Get single media details
+router.get(
+    "/:mediaId",
+    authMiddleware,
+    getMediaById
 );
 
 // Move media to a folder or root
@@ -33,7 +42,6 @@ router.patch(
     authMiddleware,
     moveMedia
 );
-
 
 // Delete media
 router.delete(

@@ -1,14 +1,16 @@
+import mongoose from "mongoose";
+
 import Media from "../models/media.model.js";
 import User from "../models/user.model.js";
 import Folder from "../models/folder.model.js";
+import asyncHandler from "../utils/asyncHandler.js";
+
 
 import {
     uploadToCloudinary,
     deleteFromCloudinary,
 } from "../services/cloudinary.service.js";
 
-import asyncHandler from "../utils/asyncHandler.js";
-import mongoose from "mongoose";
 
 export const uploadMedia = asyncHandler(
     async (req, res) => {
@@ -89,79 +91,166 @@ export const uploadMedia = asyncHandler(
 );
 
 
+const getPositiveInteger = (value, defaultValue) => {
+    if (value === undefined) return defaultValue;
+
+    if (!/^\d+$/.test(value)) return null;
+
+    const number = Number(value);
+
+    if (!Number.isSafeInteger(number) || number < 1) {
+        return null;
+    }
+
+    return number;
+};
+
+const escapeRegex = (value) => {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
 // Get all media of logged-in user
 
-export const getMyMedia = asyncHandler(
-    async (req, res) => {
-        const page = Math.max(
-            1,
-            Number.parseInt(req.query.page, 10) || 1
-        );
 
-        const limit = Math.min(
-            50,
-            Math.max(
-                1,
-                Number.parseInt(req.query.limit, 10) || 20
-            )
-        );
+export const getMyMedia = asyncHandler(async (req, res) => {
+    const userId = req.user.userId;
 
-        const skip = (page - 1) * limit;
+    // 1. Validate pagination
+    const page = getPositiveInteger(req.query.page, 1);
+    const limit = getPositiveInteger(req.query.limit, 20);
 
-        // Base filter: only logged-in user's media
-        const filter = {
-            owner: req.user.userId,
-        };
-
-        // Optional folder filtering
-        if (req.query.folderId !== undefined) {
-            if (req.query.folderId === "root") {
-                filter.folder = null;
-            } else {
-                if (!mongoose.isValidObjectId(req.query.folderId)) {
-                    return res.status(400).json({
-                        success: false,
-                        message: "Invalid folder ID",
-                    });
-                }
-
-                const folder = await Folder.findOne({
-                    _id: req.query.folderId,
-                    owner: req.user.userId,
-                });
-
-                if (!folder) {
-                    return res.status(404).json({
-                        success: false,
-                        message: "Folder not found",
-                    });
-                }
-
-                filter.folder = folder._id;
-            }
-        }
-
-        const media = await Media.find(filter)
-            .sort({ createdAt: -1 })
-            .skip(skip)
-            .limit(limit);
-
-        const total = await Media.countDocuments(filter);
-
-        return res.status(200).json({
-            success: true,
-            media,
-            pagination: {
-                page,
-                limit,
-                total,
-                totalPages: Math.ceil(total / limit),
-            },
+    if (!page || !limit || limit > 50) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid page or limit. Maximum limit is 50.",
         });
     }
-);
+
+    // 2. Search by original filename
+    const search =
+        typeof req.query.search === "string"
+            ? req.query.search.trim()
+            : "";
+
+    if (search.length > 100) {
+        return res.status(400).json({
+            success: false,
+            message: "Search query is too long.",
+        });
+    }
+
+    // 3. Filter by media type
+    const type = req.query.type || "all";
+
+    if (!["all", "image", "video"].includes(type)) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid media type.",
+        });
+    }
+
+    // 4. Sorting whitelist
+    const sort = req.query.sort || "newest";
+
+    const sortOptions = {
+        newest: { createdAt: -1, _id: -1 },
+        oldest: { createdAt: 1, _id: 1 },
+        largest: { size: -1, _id: 1 },
+        smallest: { size: 1, _id: 1 },
+    };
+
+    if (!sortOptions[sort]) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid sorting option.",
+        });
+    }
+
+    // 5. Base filter: only logged-in user's media
+    const filter = {
+        owner: userId,
+    };
+
+    // 6. Search filter
+    if (search) {
+        filter.originalName = {
+            $regex: escapeRegex(search),
+            $options: "i",
+        };
+    }
+
+    // 7. Media type filter
+    if (type !== "all") {
+        filter.resourceType = type;
+    }
+
+    // 8. Folder filter
+    const { folderId } = req.query;
+
+    if (folderId !== undefined) {
+        if (folderId === "root") {
+            filter.folder = null;
+        } else {
+            if (
+                typeof folderId !== "string" ||
+                !mongoose.isValidObjectId(folderId)
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid folder ID.",
+                });
+            }
+
+            const folder = await Folder.findOne({
+                _id: folderId,
+                owner: userId,
+            });
+
+            if (!folder) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Folder not found.",
+                });
+            }
+
+            filter.folder = folder._id;
+        }
+    }
+
+    // 9. Pagination
+    const skip = (page - 1) * limit;
+
+    // 10. Fetch records and count in parallel
+    const [media, totalItems] = await Promise.all([
+        Media.find(filter)
+            .sort(sortOptions[sort])
+            .skip(skip)
+            .limit(limit),
+
+        Media.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(totalItems / limit);
+
+    return res.status(200).json({
+        success: true,
+        message: "Media fetched successfully",
+        media,
+        pagination: {
+            page,
+            limit,
+            totalItems,
+            totalPages,
+            hasNextPage: page < totalPages,
+            hasPrevPage: page > 1,
+        },
+    });
+});
 
 
+
+
+// only login user can deleteMedia
 export const deleteMedia = asyncHandler(
     async (req, res) => {
         const { mediaId } = req.params;
@@ -297,3 +386,38 @@ export const moveMedia = asyncHandler(
         });
     }
 );
+
+
+export const getMediaById = asyncHandler(async (req, res) => {
+    const { mediaId } = req.params;
+    const userId = req.user.userId;
+
+    // 1. Validate MongoDB ObjectId
+    if (!mongoose.isValidObjectId(mediaId)) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid media ID.",
+        });
+    }
+
+    // 2. Find media owned by logged-in user
+    const media = await Media.findOne({
+        _id: mediaId,
+        owner: userId,
+    });
+
+    // 3. Handle not found
+    if (!media) {
+        return res.status(404).json({
+            success: false,
+            message: "Media not found.",
+        });
+    }
+
+    // 4. Return media details
+    return res.status(200).json({
+        success: true,
+        message: "Media fetched successfully",
+        media,
+    });
+});

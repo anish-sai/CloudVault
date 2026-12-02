@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const mediaSchema = new mongoose.Schema(
@@ -67,6 +68,39 @@ const mediaSchema = new mongoose.Schema(
         timestamps: true,
     }
 );
+
+// Compound indexes for common media queries
+
+// User's media sorted by upload date
+mediaSchema.index({
+    owner: 1,
+    createdAt: -1,
+});
+
+// User's images/videos sorted by upload date
+mediaSchema.index({
+    owner: 1,
+    resourceType: 1,
+    createdAt: -1,
+});
+
+// User's media inside a particular folder
+mediaSchema.index({
+    owner: 1,
+    folder: 1,
+    createdAt: -1,
+});
+
+// User's media sorted by file size
+mediaSchema.index({
+    owner: 1,
+    size: -1,
+});
+
+mediaSchema.index({
+    owner: 1,
+    size: 1,
+});
 
 const Media = mongoose.model("Media", mediaSchema);
 
