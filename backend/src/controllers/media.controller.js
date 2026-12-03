@@ -12,83 +12,119 @@ import {
 } from "../services/cloudinary.service.js";
 
 
-export const uploadMedia = asyncHandler(
-    async (req, res) => {
-        // 1. Check whether file exists
-        if (!req.file) {
-            return res.status(400).json({
-                success: false,
-                message: "Please select a file",
-            });
-        }
 
-        // 2. Find logged-in user
-        const user = await User.findById(req.user.userId);
+export const uploadMedia = asyncHandler(async (req, res) => {
+    // 1. Check whether file was uploaded
+    if (!req.file) {
+        return res.status(400).json({
+            success: false,
+            message: "Please select a file.",
+        });
+    }
 
-        if (!user) {
-            return res.status(404).json({
-                success: false,
-                message: "User not found",
-            });
-        }
+    // 2. Get logged-in user
+    const user = await User.findById(req.user.userId);
 
-        // 3. Check storage limit
-        if (
-            user.storageUsed + req.file.size >
-            user.storageLimit
-        ) {
-            return res.status(413).json({
-                success: false,
-                message: "Storage limit exceeded",
-            });
-        }
+    if (!user) {
+        return res.status(404).json({
+            success: false,
+            message: "User not found.",
+        });
+    }
 
-        // 4. Upload file to Cloudinary
-        const result = await uploadToCloudinary(
-            req.file.buffer
-        );
+    // 3. Get optional folderId from multipart form data
+    const { folderId } = req.body;
 
-        try {
-            // 5. Save metadata in MongoDB
-            const media = await Media.create({
+    let targetFolder = null;
+
+    // 4. If folderId is provided, validate the folder
+    if (folderId !== undefined) {
+        // "root" means upload to root, without a folder
+        if (folderId === "root" || folderId === "null") {
+            targetFolder = null;
+        } else {
+            // Check whether folderId is a valid MongoDB ObjectId
+            if (!mongoose.isValidObjectId(folderId)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid folder ID.",
+                });
+            }
+
+            // Find folder belonging to the logged-in user
+            targetFolder = await Folder.findOne({
+                _id: folderId,
                 owner: user._id,
-                originalName: req.file.originalname,
-                publicId: result.public_id,
-                assetId: result.asset_id,
-                secureUrl: result.secure_url,
-                resourceType: result.resource_type,
-                format: result.format,
-                mimeType: req.file.mimetype,
-                size: result.bytes,
-                width: result.width,
-                height: result.height,
-                duration: result.duration,
             });
 
-            // 6. Update user storage usage
-            await User.findByIdAndUpdate(user._id, {
-                $inc: {
-                    storageUsed: result.bytes,
-                },
-            });
-
-            return res.status(201).json({
-                success: true,
-                message: "Media uploaded successfully",
-                media,
-            });
-
-        } catch (error) {
-            // Cleanup Cloudinary file if DB save fails
-            await deleteFromCloudinary(
-                result.public_id,
-                result.resource_type
-            );
-
-            throw error;
+            // Folder does not exist or belongs to another user
+            if (!targetFolder) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Folder not found.",
+                });
+            }
         }
     }
-);
+
+    // 5. Check user's storage quota
+    if (user.storageUsed + req.file.size > user.storageLimit) {
+        return res.status(413).json({
+            success: false,
+            message: "Storage limit exceeded.",
+        });
+    }
+
+    // 6. Upload actual file to Cloudinary
+    const result = await uploadToCloudinary(req.file.buffer);
+
+    try {
+        // 7. Save file metadata in MongoDB
+        const media = await Media.create({
+            owner: user._id,
+
+            // Automatically assign selected folder
+            folder: targetFolder ? targetFolder._id : null,
+
+            originalName: req.file.originalname,
+            publicId: result.public_id,
+            assetId: result.asset_id,
+            secureUrl: result.secure_url,
+            resourceType: result.resource_type,
+            format: result.format,
+            mimeType: req.file.mimetype,
+            size: result.bytes,
+            width: result.width,
+            height: result.height,
+            duration: result.duration,
+        });
+
+        // 8. Update user's used storage
+        await User.findByIdAndUpdate(user._id, {
+            $inc: {
+                storageUsed: result.bytes,
+            },
+        });
+
+        // 9. Send success response
+        return res.status(201).json({
+            success: true,
+            message: targetFolder
+                ? "Media uploaded to folder successfully."
+                : "Media uploaded to root successfully.",
+            media,
+        });
+    } catch (error) {
+        // 10. If database operation fails, attempt Cloudinary cleanup
+        await deleteFromCloudinary(
+            result.public_id,
+            result.resource_type
+        );
+
+        throw error;
+    }
+});
+
 
 
 const getPositiveInteger = (value, defaultValue) => {
