@@ -1,13 +1,18 @@
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import helmet from "helmet";
 
 import { config } from "./config/config.js";
 import authRoutes from "./routes/auth.routes.js";
 import mediaRoutes from "./routes/media.routes.js";
 import folderRoutes from "./routes/folder.routes.js";
+import { apiLimiter } from "./middlewares/rateLimit.middleware.js";
 
 const app = express();
+
+// Security headers
+app.use(helmet());
 
 app.use(
     cors({
@@ -21,6 +26,9 @@ app.use(express.urlencoded({ extended: true }));
 
 // Must be registered before routes
 app.use(cookieParser());
+
+
+app.use("/api", apiLimiter);
 
 app.use("/api/auth", authRoutes);
 app.use("/api/media", mediaRoutes);

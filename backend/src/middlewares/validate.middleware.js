@@ -1,12 +1,12 @@
 
-export const validate = (schema) => {
+export const validate = (schema, source = "body") => {
     return (req, res, next) => {
-        const result = schema.safeParse(req.body);
+        const result = schema.safeParse(req[source]);
 
         if (!result.success) {
             return res.status(400).json({
                 success: false,
-                message: "Validation failed",
+                message: "Validation failed.",
                 errors: result.error.issues.map((issue) => ({
                     field: issue.path.join("."),
                     message: issue.message,
@@ -14,7 +14,9 @@ export const validate = (schema) => {
             });
         }
 
-        req.body = result.data;
+        // Use validated and normalized data
+        req.validated = req.validated || {};
+        req.validated[source] = result.data;
 
         next();
     };

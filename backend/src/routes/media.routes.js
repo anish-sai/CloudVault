@@ -11,6 +11,14 @@ import {
 import { authMiddleware } from "../middlewares/auth.middleware.js";
 import { upload } from "../middlewares/upload.middleware.js";
 
+import { validate } from "../middlewares/validate.middleware.js";
+
+import {
+    getMediaQuerySchema,
+    mediaIdSchema,
+    moveMediaSchema,
+} from "../validator/media.validator.js";
+
 const router = Router();
 
 // Upload media
@@ -21,11 +29,11 @@ router.post(
     uploadMedia
 );
 
-// Get logged-in user's media
-// Supports search, filtering, sorting and pagination
+// Get user's media with search, filter, sorting and pagination
 router.get(
     "/",
     authMiddleware,
+    validate(getMediaQuerySchema, "query"),
     getMyMedia
 );
 
@@ -33,13 +41,16 @@ router.get(
 router.get(
     "/:mediaId",
     authMiddleware,
+    validate(mediaIdSchema, "params"),
     getMediaById
 );
 
-// Move media to a folder or root
+// Move media to folder or root
 router.patch(
     "/:mediaId/folder",
     authMiddleware,
+    validate(mediaIdSchema, "params"),
+    validate(moveMediaSchema),
     moveMedia
 );
 
@@ -47,6 +58,7 @@ router.patch(
 router.delete(
     "/:mediaId",
     authMiddleware,
+    validate(mediaIdSchema, "params"),
     deleteMedia
 );
 
