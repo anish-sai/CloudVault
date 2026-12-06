@@ -17,6 +17,13 @@ const mediaSchema = new mongoose.Schema(
             index: true,
         },
 
+        status: {
+            type: String,
+            enum: ["active", "deleting"],
+            default: "active",
+            index: true,
+        },
+
         originalName: {
             type: String,
             required: true,

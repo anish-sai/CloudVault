@@ -7,6 +7,7 @@ import { config } from "./config/config.js";
 import authRoutes from "./routes/auth.routes.js";
 import mediaRoutes from "./routes/media.routes.js";
 import folderRoutes from "./routes/folder.routes.js";
+import userRoutes from "./routes/user.routes.js"
 import { apiLimiter } from "./middlewares/rateLimit.middleware.js";
 
 const app = express();
@@ -33,6 +34,7 @@ app.use("/api", apiLimiter);
 app.use("/api/auth", authRoutes);
 app.use("/api/media", mediaRoutes);
 app.use("/api/folders", folderRoutes);
+app.use("/api/user", userRoutes);
 
 
 app.use((err, req, res, next) => {

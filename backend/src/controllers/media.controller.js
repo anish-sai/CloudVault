@@ -11,10 +11,15 @@ import {
     deleteFromCloudinary,
 } from "../services/cloudinary.service.js";
 
+import {
+    reserveStorage,
+    releaseStorage,
+} from "../utils/storageQuota.js";
+
+
 
 
 export const uploadMedia = asyncHandler(async (req, res) => {
-    // 1. Check whether file was uploaded
     if (!req.file) {
         return res.status(400).json({
             success: false,
@@ -22,8 +27,11 @@ export const uploadMedia = asyncHandler(async (req, res) => {
         });
     }
 
-    // 2. Get logged-in user
-    const user = await User.findById(req.user.userId);
+    const userId = req.user.userId;
+    const fileSize = req.file.size;
+
+    // Validate user
+    const user = await User.findById(userId);
 
     if (!user) {
         return res.status(404).json({
@@ -32,18 +40,15 @@ export const uploadMedia = asyncHandler(async (req, res) => {
         });
     }
 
-    // 3. Get optional folderId from multipart form data
+    // Validate optional destination folder
     const { folderId } = req.body;
 
     let targetFolder = null;
 
-    // 4. If folderId is provided, validate the folder
     if (folderId !== undefined) {
-        // "root" means upload to root, without a folder
         if (folderId === "root" || folderId === "null") {
             targetFolder = null;
         } else {
-            // Check whether folderId is a valid MongoDB ObjectId
             if (!mongoose.isValidObjectId(folderId)) {
                 return res.status(400).json({
                     success: false,
@@ -51,13 +56,11 @@ export const uploadMedia = asyncHandler(async (req, res) => {
                 });
             }
 
-            // Find folder belonging to the logged-in user
             targetFolder = await Folder.findOne({
                 _id: folderId,
-                owner: user._id,
+                owner: userId,
             });
 
-            // Folder does not exist or belongs to another user
             if (!targetFolder) {
                 return res.status(404).json({
                     success: false,
@@ -67,63 +70,85 @@ export const uploadMedia = asyncHandler(async (req, res) => {
         }
     }
 
-    // 5. Check user's storage quota
-    if (user.storageUsed + req.file.size > user.storageLimit) {
+    // STEP 1: Reserve quota atomically
+    const reservedUser = await reserveStorage(userId, fileSize);
+
+    if (!reservedUser) {
         return res.status(413).json({
             success: false,
             message: "Storage limit exceeded.",
         });
     }
 
-    // 6. Upload actual file to Cloudinary
-    const result = await uploadToCloudinary(req.file.buffer);
+    let cloudinaryResult = null;
 
     try {
-        // 7. Save file metadata in MongoDB
-        const media = await Media.create({
-            owner: user._id,
+        // STEP 2: Upload file to Cloudinary
+        cloudinaryResult = await uploadToCloudinary(
+            req.file.buffer
+        );
 
-            // Automatically assign selected folder
+        // STEP 3: Ensure returned size matches reservation
+        if (cloudinaryResult.bytes !== fileSize) {
+            throw new Error(
+                "Uploaded file size does not match reserved size."
+            );
+        }
+
+        // STEP 4: Save metadata in MongoDB
+        const media = await Media.create({
+            owner: userId,
             folder: targetFolder ? targetFolder._id : null,
 
             originalName: req.file.originalname,
-            publicId: result.public_id,
-            assetId: result.asset_id,
-            secureUrl: result.secure_url,
-            resourceType: result.resource_type,
-            format: result.format,
+            publicId: cloudinaryResult.public_id,
+            assetId: cloudinaryResult.asset_id,
+            secureUrl: cloudinaryResult.secure_url,
+            resourceType: cloudinaryResult.resource_type,
+            format: cloudinaryResult.format,
             mimeType: req.file.mimetype,
-            size: result.bytes,
-            width: result.width,
-            height: result.height,
-            duration: result.duration,
+            size: cloudinaryResult.bytes,
+            width: cloudinaryResult.width,
+            height: cloudinaryResult.height,
+            duration: cloudinaryResult.duration,
         });
 
-        // 8. Update user's used storage
-        await User.findByIdAndUpdate(user._id, {
-            $inc: {
-                storageUsed: result.bytes,
-            },
-        });
-
-        // 9. Send success response
+        // STEP 5: Send response
         return res.status(201).json({
             success: true,
-            message: targetFolder
-                ? "Media uploaded to folder successfully."
-                : "Media uploaded to root successfully.",
+            message: "Media uploaded successfully.",
             media,
         });
     } catch (error) {
-        // 10. If database operation fails, attempt Cloudinary cleanup
-        await deleteFromCloudinary(
-            result.public_id,
-            result.resource_type
-        );
+        // STEP 6: Compensate for failure
+        if (cloudinaryResult) {
+            try {
+                await deleteFromCloudinary(
+                    cloudinaryResult.public_id,
+                    cloudinaryResult.resource_type
+                );
+            } catch (cleanupError) {
+                console.error(
+                    "Cloudinary cleanup failed:",
+                    cleanupError
+                );
+            }
+        }
+
+        // STEP 7: Release reserved quota
+        try {
+            await releaseStorage(userId, fileSize);
+        } catch (releaseError) {
+            console.error(
+                "Storage reservation release failed:",
+                releaseError
+            );
+        }
 
         throw error;
     }
 });
+
 
 
 
@@ -205,6 +230,7 @@ export const getMyMedia = asyncHandler(async (req, res) => {
     // 5. Base filter: only logged-in user's media
     const filter = {
         owner: userId,
+        status: "active",
     };
 
     // 6. Search filter
@@ -287,66 +313,116 @@ export const getMyMedia = asyncHandler(async (req, res) => {
 
 
 // only login user can deleteMedia
-export const deleteMedia = asyncHandler(
-    async (req, res) => {
-        const { mediaId } = req.params;
 
-        // 1. Validate MongoDB ObjectId
-        if (!mongoose.isValidObjectId(mediaId)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid media ID",
-            });
-        }
+export const deleteMedia = asyncHandler(async (req, res) => {
+    const { mediaId } = req.params;
+    const userId = req.user.userId;
 
-        // 2. Find media owned by logged-in user
-        const media = await Media.findOne({
-            _id: mediaId,
-            owner: req.user.userId,
+    if (!mongoose.isValidObjectId(mediaId)) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid media ID.",
         });
+    }
 
-        if (!media) {
-            return res.status(404).json({
-                success: false,
-                message: "Media not found",
-            });
-        }
+    // Find media owned by current user
+    const media = await Media.findOne({
+        _id: mediaId,
+        owner: userId,
+    });
 
-        // 3. Delete actual file from Cloudinary
-        const result = await deleteFromCloudinary(
+    if (!media) {
+        return res.status(404).json({
+            success: false,
+            message: "Media not found.",
+        });
+    }
+
+    // STEP 1: Mark media as deleting
+    if (media.status !== "deleting") {
+        media.status = "deleting";
+        await media.save();
+    }
+
+    // STEP 2: Attempt Cloudinary deletion
+    let cloudinaryResult;
+
+    try {
+        cloudinaryResult = await deleteFromCloudinary(
             media.publicId,
             media.resourceType
         );
+    } catch (error) {
+        console.error("Cloudinary delete failed:", error);
 
-        if (result.result !== "ok" &&
-            result.result !== "not found") {
-            return res.status(502).json({
-                success: false,
-                message: "Unable to delete media from storage",
-            });
-        }
-
-        // 4. Delete metadata from MongoDB
-        await Media.deleteOne({
-            _id: media._id,
-        });
-
-        // 5. Reduce user's storage usage
-        await User.updateOne(
-            { _id: req.user.userId },
-            {
-                $inc: {
-                    storageUsed: -media.size,
-                },
-            }
-        );
-
-        return res.status(200).json({
-            success: true,
-            message: "Media deleted successfully",
+        return res.status(502).json({
+            success: false,
+            message: "Media deletion is pending. Please retry later.",
         });
     }
-);
+
+    // STEP 3: Treat already deleted file as success
+    if (
+        cloudinaryResult.result !== "ok" &&
+        cloudinaryResult.result !== "not found"
+    ) {
+        return res.status(502).json({
+            success: false,
+            message: "Cloudinary deletion failed. Please retry.",
+        });
+    }
+
+
+    // STEP 4: Perform MongoDB cleanup atomically
+    const session = await mongoose.startSession();
+
+    try {
+        await session.withTransaction(async () => {
+            const deleteResult = await Media.deleteOne(
+                {
+                    _id: media._id,
+                    owner: userId,
+                    status: "deleting",
+                },
+                { session }
+            );
+
+            if (deleteResult.deletedCount !== 1) {
+                throw new Error(
+                    "Media metadata could not be deleted."
+                );
+            }
+
+            const userUpdate = await User.updateOne(
+                {
+                    _id: userId,
+                    storageUsed: { $gte: media.size },
+                },
+                {
+                    $inc: {
+                        storageUsed: -media.size,
+                    },
+                },
+                { session }
+            );
+
+            if (userUpdate.modifiedCount !== 1) {
+                throw new Error(
+                    "Storage counter could not be updated."
+                );
+            }
+        });
+    } finally {
+        await session.endSession();
+    }
+
+    return res.status(200).json({
+        success: true,
+        message: "Media deleted successfully.",
+    });
+
+});
+
 
 
 
@@ -376,6 +452,7 @@ export const moveMedia = asyncHandler(
         const media = await Media.findOne({
             _id: mediaId,
             owner: req.user.userId,
+            status: "active",
         });
 
         if (!media) {
