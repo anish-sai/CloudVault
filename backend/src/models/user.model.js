@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 const userSchema = new mongoose.Schema(
@@ -31,6 +30,16 @@ const userSchema = new mongoose.Schema(
             default: "",
         },
 
+        isVerified: {
+            type: Boolean,
+            default: false,
+        },
+
+        verificationExpiresAt: {
+            type: Date,
+            default: () => new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+
         storageUsed: {
             type: Number,
             default: 0,
@@ -46,6 +55,9 @@ const userSchema = new mongoose.Schema(
         timestamps: true,
     }
 );
+
+// Unverified fake accounts 24 hours me auto-delete ho jayenge
+userSchema.index({ verificationExpiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const User = mongoose.model("User", userSchema);
 

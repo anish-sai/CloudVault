@@ -1,7 +1,54 @@
-import { Link } from "react-router-dom";
+
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
 import Brand from "../components/Brand";
+import { useAuthStore } from "../features/auth/auth.store";
 
 export default function Register() {
+    const navigate = useNavigate();
+
+    const register = useAuthStore((state) => state.register);
+
+    const [formData, setFormData] = useState({
+        name: "",
+        email: "",
+        password: "",
+    });
+
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
+
+    function handleChange(e) {
+        const { name, value } = e.target;
+
+        setFormData((previous) => ({
+            ...previous,
+            [name]: value,
+        }));
+    }
+
+    async function handleSubmit(e) {
+        e.preventDefault();
+
+        setError("");
+        setLoading(true);
+
+        try {
+            await register(formData);
+
+            // Registration does not create a login session.
+            navigate("/login");
+        } catch (error) {
+            setError(
+                error.response?.data?.message ||
+                "Registration failed. Please try again."
+            );
+        } finally {
+            setLoading(false);
+        }
+    }
+
     return (
         <div className="flex min-h-screen items-center justify-center bg-neutral-950 px-4 text-white">
 
@@ -19,7 +66,7 @@ export default function Register() {
                     </p>
                 </div>
 
-                <form className="mt-8 space-y-5">
+                <form onSubmit={handleSubmit} className="mt-8 space-y-5">
 
                     <div>
                         <label className="mb-2 block text-sm">
@@ -28,7 +75,11 @@ export default function Register() {
 
                         <input
                             type="text"
+                            name="name"
+                            value={formData.name}
+                            onChange={handleChange}
                             placeholder="Your name"
+                            required
                             className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 outline-none focus:border-blue-500"
                         />
                     </div>
@@ -40,7 +91,11 @@ export default function Register() {
 
                         <input
                             type="email"
+                            name="email"
+                            value={formData.email}
+                            onChange={handleChange}
                             placeholder="you@example.com"
+                            required
                             className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 outline-none focus:border-blue-500"
                         />
                     </div>
@@ -52,16 +107,27 @@ export default function Register() {
 
                         <input
                             type="password"
+                            name="password"
+                            value={formData.password}
+                            onChange={handleChange}
                             placeholder="Create a password"
+                            required
                             className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 outline-none focus:border-blue-500"
                         />
                     </div>
 
+                    {error && (
+                        <p className="text-sm text-red-400">
+                            {error}
+                        </p>
+                    )}
+
                     <button
-                        type="button"
-                        className="w-full rounded-xl bg-blue-500 py-3 font-medium transition hover:bg-blue-600"
+                        type="submit"
+                        disabled={loading}
+                        className="w-full rounded-xl bg-blue-500 py-3 font-medium transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                        Create Account
+                        {loading ? "Creating account..." : "Create Account"}
                     </button>
 
                 </form>

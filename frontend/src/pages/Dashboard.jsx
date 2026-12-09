@@ -1,115 +1,60 @@
-import {
-    Cloud,
-    Files,
-    Image,
-    Video,
-    Folder,
-    Settings,
-} from "lucide-react";
 
-const menuItems = [
-    { label: "Dashboard", icon: Cloud },
-    { label: "All Files", icon: Files },
-    { label: "Images", icon: Image },
-    { label: "Videos", icon: Video },
-    { label: "Folders", icon: Folder },
-    { label: "Settings", icon: Settings },
-];
+import { useNavigate } from "react-router-dom";
+
+import { useAuthStore } from "../features/auth/auth.store";
 
 export default function Dashboard() {
+    const navigate = useNavigate();
+
+    const user = useAuthStore((state) => state.user);
+    const logout = useAuthStore((state) => state.logout);
+
+    async function handleLogout() {
+        try {
+            await logout();
+            navigate("/login", { replace: true });
+        } catch {
+            // The store clears local user state even on failure.
+            navigate("/login", { replace: true });
+        }
+    }
+
     return (
-        <div className="min-h-screen bg-neutral-950 text-white">
+        <div className="min-h-screen bg-neutral-950 p-8 text-white">
 
-            <aside className="fixed inset-y-0 left-0 w-64 border-r border-neutral-800 bg-neutral-900 p-6">
+            <div className="flex items-center justify-between">
 
-                <h1 className="text-xl font-semibold">
-                    CloudVault
-                </h1>
-
-                <p className="mt-1 text-xs text-neutral-500">
-                    Your personal cloud space
-                </p>
-
-                <nav className="mt-10 space-y-2">
-
-                    {menuItems.map((item) => {
-                        const Icon = item.icon;
-
-                        return (
-                            <button
-                                key={item.label}
-                                className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm text-neutral-400 transition hover:bg-neutral-800 hover:text-white"
-                            >
-                                <Icon size={18} />
-
-                                {item.label}
-                            </button>
-                        );
-                    })}
-
-                </nav>
-
-            </aside>
-
-            <main className="ml-64 p-8">
-
-                <header>
-                    <h2 className="text-3xl font-semibold">
-                        Dashboard
-                    </h2>
+                <div>
+                    <h1 className="text-3xl font-semibold">
+                        CloudVault Dashboard
+                    </h1>
 
                     <p className="mt-2 text-neutral-400">
-                        Manage your images, videos, and files.
+                        Welcome, {user?.name || user?.email}
                     </p>
-                </header>
+                </div>
 
-                <section className="mt-10 grid grid-cols-3 gap-6">
+                <button
+                    onClick={handleLogout}
+                    className="rounded-xl bg-red-500 px-5 py-3 font-medium hover:bg-red-600"
+                >
+                    Logout
+                </button>
 
-                    <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
-                        <p className="text-sm text-neutral-400">
-                            Total Files
-                        </p>
+            </div>
 
-                        <h3 className="mt-3 text-3xl font-semibold">
-                            0
-                        </h3>
-                    </div>
+            <div className="mt-10 rounded-2xl border border-neutral-800 bg-neutral-900 p-8">
 
-                    <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
-                        <p className="text-sm text-neutral-400">
-                            Storage Used
-                        </p>
+                <h2 className="text-xl font-semibold">
+                    Authentication successful!
+                </h2>
 
-                        <h3 className="mt-3 text-3xl font-semibold">
-                            0 MB
-                        </h3>
-                    </div>
+                <p className="mt-3 text-neutral-400">
+                    Your account is connected to the CloudVault backend.
+                </p>
 
-                    <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
-                        <p className="text-sm text-neutral-400">
-                            Available Storage
-                        </p>
+            </div>
 
-                        <h3 className="mt-3 text-3xl font-semibold">
-                            5 GB
-                        </h3>
-                    </div>
-
-                </section>
-
-                <section className="mt-10 rounded-2xl border border-neutral-800 bg-neutral-900 p-8">
-
-                    <h3 className="text-lg font-medium">
-                        Your files
-                    </h3>
-
-                    <p className="mt-3 text-sm text-neutral-400">
-                        Your uploaded files will appear here.
-                    </p>
-
-                </section>
-
-            </main>
         </div>
     );
 }

@@ -30,3 +30,24 @@ export const loginSchema = z.object({
         .string()
         .min(1, "Password is required"),
 });
+
+export const verifyEmailSchema = z.object({
+    email: z
+        .string()
+        .trim()
+        .email("Please provide a valid email")
+        .transform((email) => email.toLowerCase()),
+
+    otp: z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/, "Verification code must be 6 digits"),
+});
+
+export const resendOtpSchema = z.object({
+    email: z
+        .string()
+        .trim()
+        .email("Please provide a valid email")
+        .transform((email) => email.toLowerCase()),
+});
