@@ -1,6 +1,12 @@
+
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { createHash, randomInt, randomUUID, timingSafeEqual } from "crypto";
+import {
+    createHash,
+    randomInt,
+    randomUUID,
+    timingSafeEqual,
+} from "crypto";
 
 import User from "../models/user.model.js";
 import { config } from "../config/config.js";
@@ -9,12 +15,24 @@ import { redisClient } from "../config/redis.js";
 import { validateRealEmailDomain } from "../utils/emailValidation.js";
 import { sendVerificationOtpEmail } from "../services/email.service.js";
 
-const OTP_TTL_SECONDS = 10 * 60; // 10 minutes
-const OTP_COOLDOWN_SECONDS = 60; // 1 minute
+const OTP_TTL_SECONDS = 10 * 60;
+const OTP_COOLDOWN_SECONDS = 60;
 const MAX_OTP_ATTEMPTS = 5;
 
-const hashOtp = (otp) => createHash("sha256").update(otp).digest("hex");
+// Cookie options
+const authCookieOptions = {
+    httpOnly: true,
+    secure: config.NODE_ENV === "production",
+    sameSite: config.NODE_ENV === "production" ? "none" : "lax",
+    maxAge: 24 * 60 * 60 * 1000,
+    path: "/",
+};
 
+// Hash OTP
+const hashOtp = (otp) =>
+    createHash("sha256").update(otp).digest("hex");
+
+// Generate JWT and set authentication cookie
 const issueAuthCookie = (res, userId) => {
     const token = jwt.sign(
         {
@@ -25,22 +43,23 @@ const issueAuthCookie = (res, userId) => {
         { expiresIn: "1d" }
     );
 
-    res.cookie("token", token, {
-        httpOnly: true,
-        secure: config.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 24 * 60 * 60 * 1000,
-        path: "/",
-    });
+    res.cookie("token", token, authCookieOptions);
 };
 
+// Generate and send OTP
 const createAndSendOtp = async (email, name) => {
     const otp = randomInt(100000, 1000000).toString();
     const hashed = hashOtp(otp);
 
-    await redisClient.set(`otp:${email}`, hashed, { EX: OTP_TTL_SECONDS });
+    await redisClient.set(`otp:${email}`, hashed, {
+        EX: OTP_TTL_SECONDS,
+    });
+
     await redisClient.del(`otp_attempts:${email}`);
-    await redisClient.set(`otp_cooldown:${email}`, "1", { EX: OTP_COOLDOWN_SECONDS });
+
+    await redisClient.set(`otp_cooldown:${email}`, "1", {
+        EX: OTP_COOLDOWN_SECONDS,
+    });
 
     await sendVerificationOtpEmail(email, name, otp);
 };
@@ -52,6 +71,7 @@ export const register = asyncHandler(async (req, res) => {
     const { password } = req.body;
 
     const domainCheck = await validateRealEmailDomain(email);
+
     if (!domainCheck.valid) {
         return res.status(400).json({
             success: false,
@@ -73,7 +93,10 @@ export const register = asyncHandler(async (req, res) => {
     if (existingUser && !existingUser.isVerified) {
         existingUser.name = name;
         existingUser.password = hashedPassword;
-        existingUser.verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        existingUser.verificationExpiresAt = new Date(
+            Date.now() + 24 * 60 * 60 * 1000
+        );
+
         await existingUser.save();
     } else {
         await User.create({
@@ -99,9 +122,13 @@ export const verifyEmail = asyncHandler(async (req, res) => {
     const email = req.body.email.trim().toLowerCase();
     const otp = req.body.otp.trim();
 
-    const attempts = Number((await redisClient.get(`otp_attempts:${email}`)) || 0);
+    const attempts = Number(
+        (await redisClient.get(`otp_attempts:${email}`)) || 0
+    );
+
     if (attempts >= MAX_OTP_ATTEMPTS) {
         await redisClient.del(`otp:${email}`);
+
         return res.status(429).json({
             success: false,
             message: "Too many invalid attempts. Please request a new code.",
@@ -109,6 +136,7 @@ export const verifyEmail = asyncHandler(async (req, res) => {
     }
 
     const storedHash = await redisClient.get(`otp:${email}`);
+
     if (!storedHash) {
         return res.status(400).json({
             success: false,
@@ -118,14 +146,23 @@ export const verifyEmail = asyncHandler(async (req, res) => {
 
     const storedBuf = Buffer.from(storedHash, "hex");
     const inputBuf = Buffer.from(hashOtp(otp), "hex");
+
     const isMatch =
-        storedBuf.length === inputBuf.length && timingSafeEqual(storedBuf, inputBuf);
+        storedBuf.length === inputBuf.length &&
+        timingSafeEqual(storedBuf, inputBuf);
 
     if (!isMatch) {
-        const nextAttempts = await redisClient.incr(`otp_attempts:${email}`);
+        const nextAttempts = await redisClient.incr(
+            `otp_attempts:${email}`
+        );
+
         if (nextAttempts === 1) {
-            await redisClient.expire(`otp_attempts:${email}`, OTP_TTL_SECONDS);
+            await redisClient.expire(
+                `otp_attempts:${email}`,
+                OTP_TTL_SECONDS
+            );
         }
+
         return res.status(400).json({
             success: false,
             message: "Invalid verification code.",
@@ -133,6 +170,7 @@ export const verifyEmail = asyncHandler(async (req, res) => {
     }
 
     const user = await User.findOne({ email });
+
     if (!user) {
         return res.status(404).json({
             success: false,
@@ -142,9 +180,14 @@ export const verifyEmail = asyncHandler(async (req, res) => {
 
     user.isVerified = true;
     user.verificationExpiresAt = undefined;
+
     await user.save();
 
-    await redisClient.del(`otp:${email}`, `otp_attempts:${email}`, `otp_cooldown:${email}`);
+    await redisClient.del(
+        `otp:${email}`,
+        `otp_attempts:${email}`,
+        `otp_cooldown:${email}`
+    );
 
     issueAuthCookie(res, user._id);
 
@@ -163,7 +206,10 @@ export const verifyEmail = asyncHandler(async (req, res) => {
 export const resendOtp = asyncHandler(async (req, res) => {
     const email = req.body.email.trim().toLowerCase();
 
-    const onCooldown = await redisClient.get(`otp_cooldown:${email}`);
+    const onCooldown = await redisClient.get(
+        `otp_cooldown:${email}`
+    );
+
     if (onCooldown) {
         return res.status(429).json({
             success: false,
@@ -172,6 +218,7 @@ export const resendOtp = asyncHandler(async (req, res) => {
     }
 
     const user = await User.findOne({ email });
+
     if (!user) {
         return res.status(404).json({
             success: false,
@@ -208,7 +255,10 @@ export const login = asyncHandler(async (req, res) => {
         });
     }
 
-    const isPasswordValid = await bcrypt.compare(password, user.password);
+    const isPasswordValid = await bcrypt.compare(
+        password,
+        user.password
+    );
 
     if (!isPasswordValid) {
         return res.status(401).json({
@@ -239,8 +289,11 @@ export const login = asyncHandler(async (req, res) => {
     });
 });
 
+// GET CURRENT USER
 export const getMe = asyncHandler(async (req, res) => {
-    const user = await User.findById(req.user.userId).select("-password");
+    const user = await User.findById(
+        req.user.userId
+    ).select("-password");
 
     if (!user) {
         return res.status(404).json({
@@ -255,8 +308,10 @@ export const getMe = asyncHandler(async (req, res) => {
     });
 });
 
+// LOGOUT USER
 export const logout = asyncHandler(async (req, res) => {
-    const remainingTime = req.user.exp - Math.floor(Date.now() / 1000);
+    const remainingTime =
+        req.user.exp - Math.floor(Date.now() / 1000);
 
     if (remainingTime > 0) {
         await redisClient.set(
@@ -267,10 +322,10 @@ export const logout = asyncHandler(async (req, res) => {
     }
 
     res.clearCookie("token", {
-        httpOnly: true,
-        secure: config.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
+        httpOnly: authCookieOptions.httpOnly,
+        secure: authCookieOptions.secure,
+        sameSite: authCookieOptions.sameSite,
+        path: authCookieOptions.path,
     });
 
     return res.status(200).json({
