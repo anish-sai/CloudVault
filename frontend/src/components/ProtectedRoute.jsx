@@ -1,25 +1,21 @@
-
-import { Navigate, Outlet } from "react-router-dom";
-
-import { useAuthStore } from "../features/auth/auth.store";
+import { Navigate, Outlet } from 'react-router';
+import { Loader2 } from 'lucide-react';
+import { useAuthStore } from '../features/auth/auth.store.js';
 
 export default function ProtectedRoute() {
-    const user = useAuthStore((state) => state.user);
-    const loading = useAuthStore((state) => state.loading);
+    const user = useAuthStore((s) => s.user);
+    const loading = useAuthStore((s) => s.loading);
 
-    // Wait until session restoration finishes
     if (loading) {
         return (
-            <div className="flex min-h-screen items-center justify-center bg-neutral-950 text-white">
-                Checking your session...
+            <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#080808] text-neutral-400">
+                <Loader2 size={22} className="animate-spin text-white" />
+                <span className="text-xs uppercase tracking-[0.2em] text-neutral-500">
+                    Verifying CloudVault session…
+                </span>
             </div>
         );
     }
 
-    // Redirect unauthenticated users
-    if (!user) {
-        return <Navigate to="/login" replace />;
-    }
-
-    return <Outlet />;
+    return user ? <Outlet /> : <Navigate to="/login" replace />;
 }

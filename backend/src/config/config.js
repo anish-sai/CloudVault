@@ -42,6 +42,4 @@ export const config = {
     PASS: process.env.SMTP_PASS,
     FROM: process.env.EMAIL_FROM || process.env.SMTP_USER,
   },
-
-  CLOUDINARY_WEBHOOK_URL: process.env.CLOUDINARY_WEBHOOK_URL,
 };

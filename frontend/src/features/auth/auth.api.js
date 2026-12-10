@@ -1,36 +1,33 @@
+import api from '../../lib/api.js';
 
-import api from "../../lib/api.js";
+export const authApi = {
+    async register({ name, email, password }) {
+        const { data } = await api.post('/auth/register', { name, email, password });
+        return data;
+    },
 
-// Register a new account
-export async function registerUser(userData) {
-    const response = await api.post(
-        "/auth/register",
-        userData
-    );
+    async verifyEmail({ email, otp }) {
+        const { data } = await api.post('/auth/verify-email', { email, otp });
+        return data;
+    },
 
-    return response.data;
-}
+    async resendOtp({ email }) {
+        const { data } = await api.post('/auth/resend-otp', { email });
+        return data;
+    },
 
-// Login an existing user
-export async function loginUser(credentials) {
-    const response = await api.post(
-        "/auth/login",
-        credentials
-    );
+    async login({ email, password }) {
+        const { data } = await api.post('/auth/login', { email, password });
+        return data;
+    },
 
-    return response.data;
-}
+    async getMe() {
+        const { data } = await api.get('/auth/me');
+        return data;
+    },
 
-// Get currently authenticated user
-export async function getCurrentUser() {
-    const response = await api.get("/auth/me");
-
-    return response.data;
-}
-
-// Logout the current user
-export async function logoutUser() {
-    const response = await api.post("/auth/logout");
-
-    return response.data;
-}
+    async logout() {
+        const { data } = await api.post('/auth/logout');
+        return data;
+    },
+};

@@ -1,68 +1,56 @@
-
-import { create } from "zustand";
-
-import {
-    registerUser,
-    loginUser,
-    getCurrentUser,
-    logoutUser,
-} from "./auth.api.js";
+import { create } from 'zustand';
+import { authApi } from './auth.api.js';
 
 export const useAuthStore = create((set) => ({
-    // Logged-in user
     user: null,
-
-    // Whether session restoration is running
     loading: true,
 
-    // Whether initial session check has finished
-    initialized: false,
-
-    // Register account
-    async register(userData) {
-        return await registerUser(userData);
+    async restore() {
+        try {
+            const data = await authApi.getMe();
+            set({ user: data.user });
+        } catch {
+            set({ user: null });
+        } finally {
+            set({ loading: false });
+        }
     },
 
-    // Login account
-    async login(credentials) {
-        const data = await loginUser(credentials);
-
-        set({
-            user: data.user,
-        });
-
+    async signup(form) {
+        const data = await authApi.register(form);
+        if (!data.requiresVerification && data.user) {
+            set({ user: data.user });
+        }
         return data;
     },
 
-    // Restore session after page refresh
-    async restoreSession() {
-        try {
-            const data = await getCurrentUser();
+    async verifyEmail({ email, otp }) {
+        const data = await authApi.verifyEmail({ email, otp });
+        if (data.user) {
+            set({ user: data.user });
+        }
+        return data;
+    },
 
-            set({
-                user: data.user,
-            });
-        } catch (error) {
-            set({
-                user: null,
-            });
+    async resendOtp(email) {
+        return authApi.resendOtp({ email });
+    },
+
+    async login(form) {
+        const data = await authApi.login(form);
+        set({ user: data.user });
+        return data;
+    },
+
+    async logout() {
+        try {
+            await authApi.logout();
         } finally {
-            set({
-                loading: false,
-                initialized: true,
-            });
+            set({ user: null });
         }
     },
 
-    // Logout account
-    async logout() {
-        try {
-            await logoutUser();
-        } finally {
-            // Clear frontend state even if logout request fails
-            set({
-                user: null,
-            });
-        }
+    clearUser() {
+        set({ user: null });
     },
 }));
