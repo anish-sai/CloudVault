@@ -3,6 +3,7 @@
 ### Your files. Your space. Your cloud.
 
 CloudVault is a full-stack cloud storage web application built with the **MERN stack**. It allows users to securely upload, manage, and organize their images and videos using cloud-based storage.
+It also provides a user-friendly dashboard to track storage usage and makes file management simple through an intuitive interface.
 
 <p align="center">
   <img src="https://img.shields.io/badge/React-Frontend-blue?logo=react" />
